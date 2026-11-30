@@ -83,7 +83,8 @@ h1, h2, h3 { font-family: var(--f-display); margin: 0; text-wrap: balance; }
 .kpi { background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); padding: 14px 14px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; cursor: pointer; border: none; text-align: left; }
 .kpi:hover { outline: 1.5px solid var(--line); }
 .kpi .label { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
-.kpi .val { font-size: 24px; font-weight: 800; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (30 Nov) A big figure goes onto a second line; it is never cut to "12,34,56,7…". */
+.kpi .val { font-size: 24px; font-weight: 800; line-height: 1.15; overflow-wrap: anywhere; }
 .kpi .delta { font-size: 11.5px; font-weight: 800; }
 .up { color: var(--good); } .down { color: var(--bad); }
 .kpi svg.spark { width: 100%; height: 30px; margin-top: 2px; }
@@ -100,12 +101,16 @@ h1, h2, h3 { font-family: var(--f-display); margin: 0; text-wrap: balance; }
 .pill.info { background: var(--accent-soft); color: var(--accent-deep); }
 .pill.quiet { background: var(--surface-alt); color: var(--ink-soft); }
 .rows { display: flex; flex-direction: column; margin-top: 10px; }
-.row { display: flex; align-items: center; gap: 12px; padding: 11px 2px; border-top: 1px solid var(--line); min-width: 0; }
+/* (30 Nov) When the amount on the right is too long to share the line, it
+   drops under the words instead of squeezing them into a one-letter column. */
+.row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 11px 2px; border-top: 1px solid var(--line); min-width: 0; }
 .row:first-child { border-top: none; }
-.row .grow { flex: 1; min-width: 0; }
+.row .grow { flex: 1 1 150px; min-width: 0; }
 .row .name { font-weight: 700; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row .meta { font-size: 11.5px; font-weight: 600; color: var(--ink-faint); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row .amt { font-weight: 800; text-align: right; white-space: nowrap; }
+/* (30 Nov) The small line wraps instead of ending in "…": it is where the
+   counts and amounts are, and a figure cut in half is worse than a taller row. */
+.row .meta { font-size: 11.5px; font-weight: 600; color: var(--ink-faint); margin-top: 1px; overflow-wrap: break-word; line-height: 1.5; }
+.row .amt { font-weight: 800; text-align: right; white-space: nowrap; margin-left: auto; max-width: 100%; }
 .row.tap { cursor: pointer; border-radius: 10px; }
 .row.prob { flex-wrap: wrap; row-gap: 6px; }
 .row.prob .name { white-space: normal; }

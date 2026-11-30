@@ -31,7 +31,10 @@
   const own = () => { const s = window.AdminApi.session(); return (s && s.admin && s.admin.currency) || "INR"; };
   function body(n, ccy, compact) {
     const a = Math.abs(Number(n) || 0);
-    if (compact && a >= 1000) return (ccy === "INR" ? CMP_IN : CMP_EN).format(a).replace(/(\d)T$/, "$1K");
+    // en-IN writes a thousand as "T"; that is the only "T" turned into "K".
+    // (30 Nov) It used to be turned for every currency, so a TRILLION of
+    // dollars, dong or rupiah — "2T" — read as "2K": a thousand, not a trillion.
+    if (compact && a >= 1000) return ccy === "INR" ? CMP_IN.format(a).replace(/(\d)T$/, "$1K") : CMP_EN.format(a);
     const d = ccy === "JPY" || ccy === "KRW" ? 0 : 2;
     return new Intl.NumberFormat(ccy === "INR" ? "en-IN" : "en-US", { minimumFractionDigits: d, maximumFractionDigits: d }).format(a).replace(/\.00$/, "");
   }
@@ -58,7 +61,9 @@
   const moneyText = (v, ccy, compact = true) => { const p = moneyParts(v, ccy, compact); return `${p.lead} │ ${p.trail}`; };
   const lensBtn = () => `<button type="button" class="unit-btn" data-lens aria-label="Read money in ${lens === "geu" ? "local currency" : "CEL"}"><b class="${lens === "local" ? "on" : ""}">Local</b> · <b class="${lens === "geu" ? "on" : ""}">CEL</b></button>`;
   const plural = (n, word) => `${INT.format(Number(n) || 0)} ${word}${Number(n) === 1 ? "" : "s"}`;
-  const count = (n) => `<span class="num">${INT.format(Math.round(Number(n) || 0))}</span>`;
+  // A count in full up to 9,99,99,999; from ten crore it is shortened
+  // (12.3Cr), so a tile never breaks a number across two lines.
+  const count = (n) => { const v = Math.round(Number(n) || 0); return `<span class="num">${Math.abs(v) >= 1e8 ? CMP_IN.format(v).replace(/(\d)T$/, "$1K") : INT.format(v)}</span>`; };
   const ago = (d) => { const s = Math.max(0, (Date.now() - new Date(d)) / 1000); if (s < 60) return "just now"; if (s < 3600) return `${Math.floor(s / 60)} min ago`; if (s < 86400) return `${Math.floor(s / 3600)} h ago`; return new Date(d).toLocaleDateString([], { day: "numeric", month: "short" }); };
   const clock = (d) => new Date(d).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -70,6 +75,9 @@
     growth: I('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'),
     liquidity: I('<path d="M12 3c3.5 4.2 6 7.4 6 10.5a6 6 0 0 1-12 0C6 10.4 8.5 7.2 12 3z"/><path d="M9.5 14a2.5 2.5 0 0 0 2.5 2.5"/>'),
     shops: I('<path d="M4 10v10h16V10M3 4h18l-1.5 6h-15z"/><path d="M10 20v-5h4v5"/>'),
+    reports: I('<path d="M5 21V4h11l-1.5 4L16 12H5"/>'),
+    pays: I('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/><path d="M12 8v4l2.5 2"/>'),
+    pools: I('<path d="M4 8c2-2 4-2 6 0s4 2 6 0 4-2 4-2"/><path d="M4 13c2-2 4-2 6 0s4 2 6 0 4-2 4-2"/><path d="M4 18c2-2 4-2 6 0s4 2 6 0 4-2 4-2"/>'),
     risk: I('<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M12 8v5M12 16h.01"/>'),
     problems: I('<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/>'),
     live: I('<circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4"/>'),
@@ -94,16 +102,17 @@
   // Part 1 is live; the rest arrive part by part, in this order.
   const NAV = [
     ["today", "Today", null], ["desk", "Support desk", null], ["countries", "Countries", null], ["money", "Money & books", null], ["liquidity", "Liquidity", null], ["lookup", "Look up", null],
-    ["growth", "Growth", null], ["shops", "Shops", null], ["problems", "Problems", null], ["risk", "Risk", null],
+    ["growth", "Growth", null], ["shops", "Shops", null], ["problems", "Problems", null], ["reports", "Reports", null], ["risk", "Risk", null],
+    ["pays", "Pays by itself", null], ["pools", "Essentials pools", null],
     ["live", "Live feed", null], ["guide", "Ask GLOOBAL", null], ["system", "Server & deploys", null], ["alerts", "Alerts", null], ["team", "Team & roles", null], ["audit", "Audit log", null],
   ];
   // Each role lands on its own desk and sees only its own menu. The server
   // enforces the same fence on every call; this only keeps the menu honest.
   const ROLES = {
     admin: { name: "Admin", tone: "var(--accent)", home: "today", what: "Everything, every country, every action. Decides who is on the team.", nav: NAV.map((n) => n[0]) },
-    support: { name: "Support", tone: "#0F9D8A", home: "desk", what: "Answers people and shops. Sees an account with its balance and full number hidden; passes money questions to Finance and fraud to Risk.", nav: ["desk", "problems", "lookup", "guide", "shops", "live", "alerts"] },
-    finance: { name: "Finance", tone: "#D98A00", home: "desk", what: "The books, pools, settlements between countries, bank payouts — and the questions Support passes to Finance.", nav: ["desk", "problems", "money", "liquidity", "countries", "lookup", "alerts"] },
-    risk: { name: "Risk", tone: "#E23F45", home: "desk", what: "Signals, holds, reviews — and the questions Support passes to Risk.", nav: ["desk", "problems", "risk", "lookup", "countries", "shops", "live", "alerts"] },
+    support: { name: "Support", tone: "#0F9D8A", home: "desk", what: "Answers people and shops. Sees an account with its balance and full number hidden; passes money questions to Finance and fraud to Risk.", nav: ["desk", "problems", "reports", "lookup", "guide", "shops", "pays", "live", "alerts"] },
+    finance: { name: "Finance", tone: "#D98A00", home: "desk", what: "The books, pools, settlements between countries, bank payouts — and the questions Support passes to Finance.", nav: ["desk", "problems", "money", "liquidity", "pools", "pays", "countries", "lookup", "alerts"] },
+    risk: { name: "Risk", tone: "#E23F45", home: "desk", what: "Signals, holds, reviews — and the questions Support passes to Risk.", nav: ["desk", "problems", "reports", "risk", "lookup", "countries", "shops", "live", "alerts"] },
     tech: { name: "Tech", tone: "#3B6EF5", home: "system", what: "Server, deploys, errors, background jobs. Sees no one's money or numbers.", nav: ["system", "live", "alerts"] },
   };
   const CAN = [
@@ -126,6 +135,10 @@
     ["See Growth", ["admin"]],
     ["See Shops", ["admin", "support", "risk"]],
     ["See Risk signals", ["admin", "risk"]],
+    ["See what people reported or hid (Needed nearby, Used, Social)", ["admin", "support", "risk"]],
+    ["Show a reported thing again, or hide one now", ["admin", "risk"]],
+    ["See what pays by itself, and what did not go through", ["admin", "finance", "support"]],
+    ["See Essentials pools and GLOOBAL's own costs", ["admin", "finance"]],
     ["See the Live feed", ["admin", "support", "risk", "tech"]],
     ["See what people ask Ask GLOOBAL; edit its answers", ["admin", "support"]],
     ["Send a change about money to the app (not your own)", ["admin", "support"]],
@@ -143,6 +156,9 @@
     shops: "Every shop by takings, growth and complaints; how fast each answers; the name market.",
     problems: "Complaints, bank transfer problems, failed payments, refused sign-ups, server errors — and answering them.",
     risk: "Signals worth a look, with a score: fast money, new accounts, shared phones, shops with many complaints.",
+    reports: "What people reported in Needed nearby, Used and Social, and what three reports hid.",
+    pays: "Rent and autopay that run by themselves, and the ones that did not go through.",
+    pools: "Each country's Essentials pool, and what GLOOBAL paid in its own costs.",
     live: "Everything as it happens.",
     system: "Which version is live on Render and Netlify, how fast the server is, background jobs.",
     alerts: "What reaches your phone: books, server down, refused sign-ups, failing payments.",
@@ -158,7 +174,7 @@
   const rolePill = (r) => `<span class="pill" style="background:color-mix(in srgb, ${ROLES[r].tone} 14%, var(--surface));color:${ROLES[r].tone}">${ROLES[r].name}</span>`;
   const hideMoney = () => ["support", "tech"].includes(ROLE());
 
-  const S = { stage: "door", id: "", pin: "", pre: null, preRole: null, setupCode: "", busy: false, error: "", today: null, todayAt: null, audit: null, more: false, loading: false,
+  const S = { rep: null, repKind: "all", repShow: "", repForm: null, paysD: null, poolsD: null, seedsD: null, stage: "door", id: "", pin: "", pre: null, preRole: null, setupCode: "", busy: false, error: "", today: null, todayAt: null, audit: null, more: false, loading: false,
     welcome: false, viewAs: null, dtab: null, desk: null, ticketId: null, ticket: null, draft: "", sending: false, passing: null, passNote: "", team: null, add: { id: "", role: "support" }, issued: null, confirmRemove: null,
     q: "", found: null, searching: false, accountId: null, account: null, alerts: "unknown",
     period: "today", cdata: null, iso: null, country: null, pairA: null, pairB: null, pairData: null, mdata: null, moneyCcy: null, booksCcy: null, books: null, aside: null, setlTab: "settled", setl: null, rates: null, corr: null, corrForm: null, sys: null, grow: null, shopsD: null, liqD: null, riskD: null, liveD: null, liveAfter: null, alertsD: null, alertsDraft: null,
@@ -195,7 +211,7 @@
   function delta(cur, avg) {
     if (!avg) return `<span class="delta muted">no days to compare yet</span>`;
     const p = Math.round(((cur - avg) / avg) * 100);
-    return `<span class="delta ${p >= 0 ? "up" : "down"}">${p >= 0 ? "▲" : "▼"} ${Math.abs(p)}% vs 7-day average</span>`;
+    return `<span class="delta ${p >= 0 ? "up" : "down"}">${p >= 0 ? "▲" : "▼"} ${Math.abs(p) > 999 ? "999%+" : `${Math.abs(p)}%`} vs 7-day average</span>`;
   }
   const header = (title, sub, extra = "", back = "") => `<div class="top">${back ? `<button type="button" class="icon-btn" data-go="${back}" aria-label="Back">${ICON.back}</button>` : ""}<h1>${title}<span class="sub">${sub}</span></h1>${extra}${lensBtn()}<button type="button" class="icon-btn" data-theme-toggle aria-label="Light or dark">${ICON.sun}</button></div>`;
 
@@ -267,6 +283,54 @@
     const r = S.audit;
     return header("Audit log", "Every view and action on the admin site. Nothing here can be edited.") +
       (r ? `<section class="card"><div class="table-wrap"><table><thead><tr><th>When</th><th>What</th><th>Result</th><th>Detail</th><th>From</th></tr></thead><tbody>${r.map((x) => `<tr><td class="muted">${esc(new Date(x.at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}</td><td><b>${esc(x.action)}</b></td><td><span class="pill ${x.status === "success" || x.status === "info" ? "good" : x.status === "blocked" ? "bad" : "warn"}">${esc(x.status)}</span></td><td>${esc(x.message)}</td><td class="muted">${esc(x.ip)}</td></tr>`).join("")}</tbody></table></div></section>` : `<section class="card"><p class="muted" style="font-weight:700">Loading…</p></section>`);
+  }
+  /* ── Reports, Pays by itself, Essentials pools (30 Nov) ──────────────────
+     What the public reported in Needed nearby, Used and Social — three
+     reports hide a thing on the spot, and until now nobody here could see
+     it or put it back. Then the payments that run by themselves, and each
+     country's Essentials pool. The first two change nothing in anybody's
+     money; restore and hide ask for a reason, kept in the audit log. */
+  const REP_KINDS = [["all", "All"], ["need", "Needed nearby"], ["used", "Used"], ["post", "Social"]];
+  const canReview = () => ["admin", "risk"].includes(realRole());
+  function viewReports() {
+    const d = S.rep;
+    if (!d) return loading("Reports", "What people reported, and what was hidden");
+    const kinds = `<div class="tabs" role="group" aria-label="Where">${REP_KINDS.map(([k, l]) => `<button type="button" data-rkind="${k}" aria-pressed="${S.repKind === k}">${l}${k !== "all" && S.repKind === "all" ? ` <b>${INT.format(d.counts.byKind[k] || 0)}</b>` : ""}</button>`).join("")}</div>`;
+    const show = `<div class="tabs" role="group" aria-label="Which" style="margin-top:8px">${[["", "Everything"], ["hidden", "Hidden"], ["reported", "Still showing"]].map(([k, l]) => `<button type="button" data-rshow="${k}" aria-pressed="${S.repShow === k}">${l}${k === "hidden" && !S.repShow ? ` <b>${INT.format(d.counts.hidden)}</b>` : k === "reported" && !S.repShow ? ` <b>${INT.format(d.counts.reported)}</b>` : ""}</button>`).join("")}</div>`;
+    const f = S.repForm;
+    const rows = d.items.map((x) => {
+      const key = `${x.kind}:${x.id}`;
+      const open = f && f.key === key;
+      const what = x.hidden ? "restore" : "hide";
+      const form = open ? `<textarea id="rep-text" placeholder="${f.what === "restore" ? "Why it can be shown again" : "Why it must be hidden"}" style="width:100%;min-height:50px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface);padding:8px 10px;font:inherit;color:var(--ink);margin-top:8px">${esc(f.text)}</textarea><div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn" data-rep-do="${esc(key)}">${f.what === "restore" ? "Show it again" : "Hide it now"}</button><button type="button" class="btn quiet" data-rep-cancel="1">Cancel</button></div>` : "";
+      return `<div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:0"><div class="name" style="white-space:normal;overflow:visible;overflow-wrap:anywhere">${esc(x.title)}</div><div class="meta" style="white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.7"><span class="pill ${x.hidden ? "bad" : "warn"}">${x.hidden ? "hidden" : "showing"}</span> <span class="pill quiet">${esc(x.kindLabel)}</span> ${plural(x.reports, "report")}${x.where ? ` · ${esc(x.where)}` : ""} · ${ago(x.changedAt)}</div><div class="meta" style="white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.7">${x.by ? `by ${esc(x.by.name || "someone")} · <button type="button" class="link" data-account="${esc(x.by.gloobalId)}" style="border:none;background:none;padding:0;font:inherit;color:var(--accent);font-weight:800;cursor:pointer">look up</button>` : "account no longer here"}${x.reasons && x.reasons.length ? ` · said: ${x.reasons.map((r) => `“${esc(r)}”`).join(", ")}` : ""}</div>${form}</div>${canReview() && !open ? `<button type="button" class="btn quiet" data-rep-open="${esc(key)}" data-rep-what="${what}" style="flex-shrink:0">${x.hidden ? "Show again" : "Hide now"}</button>` : ""}</div>`;
+    }).join("");
+    return header("Reports", `${plural(d.counts.hidden, "thing")} hidden · ${INT.format(d.counts.reported)} reported and still showing · ${d.hideAt} reports hide a thing`) + kinds + show +
+      card("What people reported", "who reported is never shown", `<div class="rows">${rows || '<p class="muted" style="font-weight:600;margin:6px 0 0">Nothing reported here.</p>'}</div>`) +
+      (canReview() ? "" : `<p class="muted" style="font-weight:600;margin:10px 4px 0">Risk or the founder can show a thing again or hide it.</p>`);
+  }
+  function viewPays() {
+    const d = S.paysD;
+    if (!d) return loading("Pays by itself", "Rent and autopay");
+    const totals = d.totals.map((t) => `<div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:0"><div class="name" style="white-space:normal;overflow:visible;overflow-wrap:anywhere">${esc(t.currency)} <span class="muted" style="font-weight:700">· ${plural(t.count, "payment")}</span></div><div class="meta" style="white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.7">${INT.format(t.rent)} rent · ${INT.format(t.autopay)} autopay · a month</div></div><div class="amt">${money(t.monthly, t.currency)}</div></div>`).join("");
+    const outcome = (o) => (o === "short" ? '<span class="pill warn">not enough balance</span>' : '<span class="pill bad">failed</span>');
+    const rows = d.trouble.map((x) => `<div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:0"><div class="name" style="white-space:normal;overflow:visible;overflow-wrap:anywhere">${esc(x.name)} <span class="muted" style="font-weight:700">· ${x.purpose === "autopay" ? "autopay" : "rent"} · on the ${INT.format(x.dueDay)}</span></div><div class="meta" style="white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.7">${outcome(x.outcome)} ${esc(x.month)} · tried ${ago(x.at)}${x.by ? ` · ${esc(x.by.name || "someone")} · <button type="button" data-account="${esc(x.by.gloobalId)}" style="border:none;background:none;padding:0;font:inherit;color:var(--accent);font-weight:800;cursor:pointer">look up</button>` : ""}</div></div><div class="amt">${money(x.amount, x.currency)}</div></div>`).join("");
+    return header("Pays by itself", `${plural(d.byItself, "payment")} run on their day · ${INT.format(d.asks)} only remind`) +
+      `<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">${[["Saved", d.saved, "rent and autopay"], ["Pay by themselves", d.byItself, "approved with a PIN"], ["Only remind", d.asks, "the person pays"], ["Did not go through", d.trouble.length, "latest try"]].map(([l, v, sub]) => `<div class="kpi" style="cursor:default"><span class="label">${l}</span><span class="val">${count(v)}</span><span class="delta muted">${sub}</span></div>`).join("")}</div>` +
+      card("Each month, by itself", "due to leave accounts", totals ? `<div class="rows">${totals}</div>` : '<p class="muted" style="font-weight:600;margin:6px 0 0">Nothing pays by itself yet.</p>') +
+      card("Did not go through", "the latest try of each", `<div class="rows">${rows || '<p class="muted" style="font-weight:600;margin:6px 0 0">Every one went through.</p>'}</div>`);
+  }
+  function viewPools() {
+    const d = S.poolsD;
+    if (!d) return loading("Essentials pools", "Each country's pool");
+    const days = (p) => (p.daily > 0 ? Math.floor(p.balance / p.daily) : 0);
+    const state = (p) => (!(p.balance > 0) ? '<span class="pill bad">empty</span>' : days(p) < 30 ? '<span class="pill warn">low</span>' : '<span class="pill good">open</span>');
+    const rows = d.pools.filter(Boolean).sort((a, b) => b.draws - a.draws || a.countryIso.localeCompare(b.countryIso)).map((p) => `<div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:0"><div class="name" style="white-space:normal;overflow:visible;overflow-wrap:anywhere">${isoChip(p.countryIso)}${esc(p.countryIso)} <span class="muted" style="font-weight:700">· ${money(p.daily, p.currency, false)} a day each${p.status === "assumed" ? " · amount assumed" : ""}</span></div><div class="meta" style="white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.7">${state(p)} ${plural(p.draws, "draw")} · ${money(p.drawn, p.currency)} used · ${money(p.added, p.currency)} put in${p.lastAddedAt ? ` · last added ${ago(p.lastAddedAt)}` : ""} · enough for ${INT.format(days(p))} daily draws</div></div><div class="amt">${money(p.balance, p.currency)}</div></div>`).join("");
+    const seeds = (S.seedsD || []).map((x) => `<div class="row" style="flex-wrap:wrap"><div class="grow" style="min-width:0"><div class="name" style="white-space:normal;overflow:visible;overflow-wrap:anywhere">${esc(x.currency)} <span class="muted" style="font-weight:700">· ${plural(x.seeds, "cost")} paid</span></div><div class="meta" style="white-space:normal;overflow:visible;overflow-wrap:anywhere;line-height:1.7">${money(x.sharedBack, x.currency)} shared back · ${money(x.growth, x.currency)} growth</div></div><div class="amt">${money(x.costsPaid, x.currency)}</div></div>`).join("");
+    return header("Essentials pools", `${INT.format(d.pools.filter(Boolean).length)} ${d.pools.filter(Boolean).length === 1 ? "country" : "countries"} · table ${esc(String(d.tableVersion || ""))}`) +
+      card("Each country's pool", "what is in it now", `<div class="rows">${rows || '<p class="muted" style="font-weight:600;margin:6px 0 0">No pools yet.</p>'}</div>`) +
+      card("GLOOBAL's own costs", "what GLOOBAL paid", seeds ? `<div class="rows">${seeds}</div>` : '<p class="muted" style="font-weight:600;margin:6px 0 0">No costs paid through GLOOBAL yet.</p>') +
+      `<p class="muted" style="font-weight:600;margin:10px 4px 0">This screen only shows. Adding to a pool or paying a cost is not done from here yet.</p>`;
   }
   function viewSoon(key) {
     const [, label, part] = NAV.find((n) => n[0] === key);
@@ -803,7 +867,7 @@
     if (S.welcome) { root.innerHTML = viewWelcome(); return; }
     let r = route();
     if (!allowed(r)) { r = ROLES[ROLE()].home; }
-    const live = { today: viewToday, audit: viewAudit, desk: viewDesk, ticket: viewTicket, team: viewTeam, lookup: viewLookup, account: viewAccount, countries: viewCountries, country: viewCountry, pair: viewPair, money: viewMoney, books: viewBooks, settlements: viewSettlements, rates: viewRates, problems: viewProblems, complaint: viewComplaint, tcase: viewCase, system: viewSystem, growth: viewGrowth, shops: viewShops, liquidity: viewLiquidity, risk: viewRisk, live: viewLive, alerts: viewAlerts, guide: viewGuide };
+    const live = { today: viewToday, audit: viewAudit, desk: viewDesk, ticket: viewTicket, team: viewTeam, lookup: viewLookup, account: viewAccount, countries: viewCountries, country: viewCountry, pair: viewPair, money: viewMoney, books: viewBooks, settlements: viewSettlements, rates: viewRates, problems: viewProblems, complaint: viewComplaint, tcase: viewCase, system: viewSystem, growth: viewGrowth, shops: viewShops, reports: viewReports, pays: viewPays, pools: viewPools, liquidity: viewLiquidity, risk: viewRisk, live: viewLive, alerts: viewAlerts, guide: viewGuide };
     const view = live[r] ? live[r]() : viewSoon(r);
     const navR = r === "ticket" ? "desk" : r === "account" ? "lookup" : ["country", "pair"].includes(r) ? "countries" : ["books", "settlements", "rates"].includes(r) ? "money" : ["complaint", "tcase"].includes(r) ? "problems" : r;
     const nav = roleNav(), tabsK = roleTabs();
@@ -923,6 +987,9 @@
   const loadShops = () => { const p = S.period; return grab(() => window.AdminApi.shops(p), (r) => { S.shopsD = r; }, "shops"); };
   const loadLiquidity = () => { return grab(() => window.AdminApi.liquidity(), (r) => { S.liqD = r; }, "liquidity"); };
   const loadRisk = () => grab(() => window.AdminApi.risk(), (r) => { S.riskD = r; }, "risk");
+  const loadReports = () => grab(() => window.AdminApi.reports(S.repKind, S.repShow), (r) => { S.rep = r; }, "reports");
+  const loadPays = () => grab(() => window.AdminApi.autopays(), (r) => { S.paysD = r; }, "pays");
+  const loadPools = () => grab(async () => { const [pools, seeds] = await Promise.all([window.AdminApi.essPools(), window.AdminApi.seeds().catch(() => ({ seeds: [] }))]); return { pools, seeds: seeds.seeds || [] }; }, (r) => { S.poolsD = r.pools; S.seedsD = r.seeds; }, "pools");
   const loadAlerts = () => grab(() => window.AdminApi.alerts(), (r) => { S.alertsD = r; S.alertsDraft = null; }, "alerts");
   async function loadLive(more) {
     try {
@@ -966,6 +1033,9 @@
     if (r === "shops") loadShops();
     if (r === "liquidity") loadLiquidity();
     if (r === "risk") loadRisk();
+    if (r === "reports") { S.repForm = null; loadReports(); }
+    if (r === "pays") loadPays();
+    if (r === "pools") loadPools();
     if (r === "live") { S.liveD = null; loadLive(false); }
     if (r === "alerts") loadAlerts();
     if (r === "guide") { S.gedit = null; loadGuide(); }
@@ -1070,6 +1140,11 @@
     if (t.dataset.account) { location.hash = `account/${encodeURIComponent(t.dataset.account)}`; return; }
     if (t.matches("[data-alerts]")) { toggleAlerts(); return; }
     // Problems (0220)
+    if (t.dataset.rkind) { S.repKind = t.dataset.rkind; S.rep = null; S.repForm = null; render(); loadReports(); return; }
+    if (t.dataset.rshow !== undefined) { S.repShow = t.dataset.rshow; S.rep = null; S.repForm = null; render(); loadReports(); return; }
+    if (t.dataset.repOpen) { S.repForm = { key: t.dataset.repOpen, what: t.dataset.repWhat, text: "" }; render(); const x = $("#rep-text"); if (x) x.focus(); return; }
+    if (t.dataset.repCancel) { S.repForm = null; render(); return; }
+    if (t.dataset.repDo) { const f = S.repForm; if (!f) return; const [kind, id] = f.key.split(":"); const x = $("#rep-text"); const reason = ((x && x.value) || f.text || "").trim(); act(() => (f.what === "restore" ? window.AdminApi.reportRestore(kind, id, reason) : window.AdminApi.reportHide(kind, id, reason)), f.what === "restore" ? "Showing again." : "Hidden.", () => { S.repForm = null; loadReports(); }); return; }
     if (t.dataset.ptab) { S.ptab = t.dataset.ptab; S.problems = S.problems && { ...S.problems, tab: null }; render(); loadProblems(); return; }
     if (t.matches("[data-prob-refresh]")) { loadProblems(); toast("Refreshing"); return; }
     if (t.matches("[data-preply]")) { const text = S.pdraft.trim(); if (!text) { toast("Write the message first."); return; } act(() => window.AdminApi.complaintReply(S.complaintId, text), "Sent. Both of them get a notice.", (r) => { S.complaint = r.complaint; }); return; }

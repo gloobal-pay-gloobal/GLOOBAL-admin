@@ -99,6 +99,13 @@
     guidePublish: (id) => call("POST", `/api/admin/guide/${encodeURIComponent(id)}/publish`, { body: {} }),
     guideDiscard: (id) => call("POST", `/api/admin/guide/${encodeURIComponent(id)}/discard`, { body: {} }),
     guideHide: (id, hidden) => call("POST", `/api/admin/guide/${encodeURIComponent(id)}/hidden`, { body: { hidden } }),
+    // Reports, what pays by itself, Essentials pools (30 Nov)
+    reports: (kind, show) => call("GET", `/api/admin/reports?kind=${encodeURIComponent(kind || "all")}${show ? `&show=${encodeURIComponent(show)}` : ""}`),
+    reportRestore: (kind, id, reason) => call("POST", `/api/admin/reports/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/restore`, { body: { reason } }),
+    reportHide: (kind, id, reason) => call("POST", `/api/admin/reports/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/hide`, { body: { reason } }),
+    autopays: () => call("GET", "/api/admin/autopays"),
+    essPools: () => call("GET", "/api/admin/essentials/pools"),
+    seeds: () => call("GET", "/api/admin/gloobal/seeds"),
     logout: () => call("POST", "/api/admin/logout", { body: {} }).catch(() => null),
   };
 })();

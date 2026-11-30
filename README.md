@@ -37,6 +37,15 @@ desk. Plain files — no build step, no npm install. It installs like an app
 - **Liquidity (Nov 2026):** where members' balances sit, for Admin and Finance:
   the largest holders (members who hid from the app's board are listed and
   marked), how much the top ten hold, and the split by country.
+- **Reports, Pays by itself, Essentials pools (30 Nov 2026):**
+  **Reports** (Admin, Support, Risk) — what people reported in Needed nearby,
+  Used and Social, and what three reports hid; who posted it and how many
+  reported, never who reported. Risk and the founder can show a thing again
+  or hide one now, with a reason kept in the audit log.
+  **Pays by itself** (Admin, Finance, Support) — rent and autopay that run on
+  their day, what they add up to each month, and the ones whose latest try
+  did not go through. **Essentials pools** (Admin, Finance) — each country's
+  pool and GLOOBAL's own costs; this screen only shows.
 - **Ask GLOOBAL (patch 0223):** what people ask the app's question helper —
   the questions that found nothing first — and the guide's cards in English,
   हिन्दी, Hinglish and தமிழ். Support and the founder edit; a change is saved
